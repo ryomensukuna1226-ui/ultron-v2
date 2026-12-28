@@ -21,6 +21,7 @@ class SpeechListener:
         self.settings = settings or Settings()
         self._has_stt = shutil.which("termux-speech-to-text") is not None
         self._has_rec = shutil.which("termux-microphone-record") is not None
+        self.last_error: str = ""
 
     @property
     def available(self) -> bool:
@@ -32,10 +33,12 @@ class SpeechListener:
 
     def listen(self, *, timeout: int = 20, use_whisper: bool = False, record_seconds: int = 5) -> str:
         """Listen once from the phone mic and return recognized text (empty string on silence/error)."""
+        self.last_error = ""
         if use_whisper and self.whisper_available:
             return self.listen_whisper(record_seconds=record_seconds)
 
         if not self._has_stt:
+            self.last_error = "termux-speech-to-text install nahi hai."
             return ""
 
         try:
@@ -46,12 +49,31 @@ class SpeechListener:
                 timeout=timeout,
                 check=False,
             )
+            out = (proc.stdout or "").strip()
+            err = (proc.stderr or "").strip()
             if proc.returncode != 0:
+                self.last_error = err or out or f"STT exit code {proc.returncode}"
                 return ""
-            return (proc.stdout or "").strip()
+            # Termux:API prints recognition errors on stdout with exit code 0!
+            upper = out.upper()
+            if not out or upper.startswith("ERROR:") or upper.startswith("ERROR_"):
+                if "NO_MATCH" in upper:
+                    self.last_error = "Awaaz samajh nahi aayi — microphone ke qareeb thoda saaf bolein."
+                elif "SPEECH_TIMEOUT" in upper:
+                    self.last_error = "Koi awaaz record nahi hui — bolna jaldi shuru karein."
+                elif "PERMISSION" in upper:
+                    self.last_error = "Microphone permission allow karein (Settings -> Apps -> Termux:API)."
+                elif "NETWORK" in upper:
+                    self.last_error = "STT ko internet chahiye ya `--whisper` mode try karein."
+                elif out:
+                    self.last_error = out
+                return ""
+            return out
         except subprocess.TimeoutExpired:
+            self.last_error = "Mic sunne ka time khatam ho gaya."
             return ""
-        except (subprocess.SubprocessError, OSError):
+        except (subprocess.SubprocessError, OSError) as exc:
+            self.last_error = str(exc)
             return ""
 
     def listen_whisper(self, record_seconds: int = 5) -> str:

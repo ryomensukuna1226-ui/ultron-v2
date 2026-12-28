@@ -107,8 +107,26 @@ class Settings:
     db_path: Path = field(default_factory=lambda: DATA_DIR / "ultron_memory.db")
 
     def refresh_key(self) -> str:
-        load_dotenv()
-        return (os.getenv("GROQ_API_KEY", "") or self.groq_api_key).strip()
+        env_file = BASE_DIR / ".env"
+        if env_file.is_file():
+            try:
+                for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+                    line = raw_line.strip()
+                    if line.startswith("GROQ_API_KEY="):
+                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        if val and "your_groq_api_key" not in val.lower():
+                            return val
+            except OSError:
+                pass
+        return (os.getenv("GROQ_API_KEY", "") or self.groq_api_key).strip().strip('"').strip("'")
+
+    def key_hint(self) -> str:
+        key = self.refresh_key()
+        if not key:
+            return "MISSING"
+        if key.startswith("gsk_"):
+            return f"SET (Groq gsk_...{key[-4:]})"
+        return f"SET (WARNING: '{key[:4]}...' Groq key nahi lag rahi — gsk_ se shuru honi chahiye)"
 
     def model_chain(self) -> Tuple[str, ...]:
         seen = set()

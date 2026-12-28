@@ -27,6 +27,10 @@ logger = logging.getLogger("ultron.brain")
 
 RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 
+
+class InvalidAPIKeyError(RuntimeError):
+    """Raised on HTTP 401 / unauthorized API key errors so we don't retry fallbacks."""
+
 BUILTIN_ACTIONS: Dict[str, str] = {
     "chat": "Aam baat, sawal-jawab, planning ya coding help.",
     "torch": "Flashlight/torch control. params: {state: 'on'|'off'|'toggle'}.",
@@ -367,6 +371,9 @@ JSON schema:
                 except json.JSONDecodeError:
                     err_msg = raw[:200]
 
+                if status == 401 or (status == 403 and "api key" in err_msg.lower()):
+                    raise InvalidAPIKeyError(f"HTTP {status} ({model}): {err_msg}")
+
                 if status == 400:
                     low = err_msg.lower()
                     if include_effort and "reasoning" in low:
@@ -391,6 +398,8 @@ JSON schema:
 
                 raise RuntimeError(f"HTTP {status} ({model}): {err_msg}")
 
+            except InvalidAPIKeyError:
+                raise
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last_err = exc
                 if attempt < self.settings.max_retries:
@@ -460,6 +469,15 @@ JSON schema:
                 self.memory.save_message(self.settings.user_label, clean)
                 self.memory.save_message("Ultron", decision["reply"])
                 return decision
+            except InvalidAPIKeyError as exc:
+                self.last_model = model
+                self.last_latency_ms = 0
+                logger.warning("Invalid Groq API key: %s", exc)
+                return _make_decision(
+                    "chat", "", {"error": "invalid_api_key"},
+                    "GROQ_API_KEY invalid hai, Boss. https://console.groq.com/keys se fresh key (`gsk_...`) lekar `.env` mein daalein. (Offline phone commands abhi bhi chalenge!)",
+                    confidence=0.0, source="error",
+                )
             except Exception as exc:
                 logger.warning("Model %s failed: %s", model, exc)
                 errors.append(f"{model}: {exc}")

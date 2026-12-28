@@ -71,7 +71,7 @@ class UltronApp:
         key_ok = bool(self.settings.refresh_key())
         print("\n=== ULTRON v2 Diagnostics ===")
         print(f"Termux detected : {'YES' if is_termux() else 'NO (PC/Desktop fallback mode)'}")
-        print(f"GROQ_API_KEY    : {'SET' if key_ok else 'MISSING (sirf offline fast commands chalenge)'}")
+        print(f"GROQ_API_KEY    : {self.settings.key_hint()}")
         print(f"Model chain     : {' -> '.join(self.settings.model_chain())}")
         print(f"Termux:API      : {ok_count}/{len(tools)} tools ready")
         print(f"Voice STT       : {'termux-speech-to-text' if self.listener.available else 'MISSING'}")
@@ -223,7 +223,8 @@ class UltronApp:
             print("Listening...")
             spoken = self.listener.listen(use_whisper=self.use_whisper)
             if not spoken:
-                print("(Kuch sunai nahi diya — dobara try karein)")
+                hint = self.listener.last_error or "Kuch sunai nahi diya — dobara try karein."
+                print(f"({hint})")
                 continue
             print(f"Boss (voice) > {spoken}")
             if not self.handle_command(spoken, via_voice=True):
